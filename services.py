@@ -315,33 +315,40 @@ def result_text(c: dict, short: bool = False) -> str:
 
 
 def vote_link(bot_username: str, cid: int, uid: int) -> str:
-    return f"https://t.me/{bot_username}?start=vote_{cid}_{uid}"
+    clean_un = (bot_username or "").lstrip("@")
+    return f"https://t.me/{clean_un}?start=vote_{cid}_{uid}"
 
 
 def card_kb(c: dict, bot_username: str):
+    clean_un = (bot_username or "").lstrip("@")
     rows = []
     if c.get("mode") == "ovoz":
         if c["status"] == "active":
             if isinstance(c.get("id"), int):
                 for m in db.list_ovoz_participants(c["id"]):
                     lbl = f"{cut(db.user_label(m['user_id']), 24)} ({m['votes']})"
-                    if bot_username:
+                    if clean_un:
                         # Ismni bosganda foydalanuvchi botga o'tadi va ovoz u yerda beriladi
-                        rows.append([urlbtn(lbl, vote_link(bot_username, c["id"], m["user_id"]), "primary")])
+                        rows.append([urlbtn(lbl, vote_link(clean_un, c["id"], m["user_id"]), "primary")])
                     else:
                         rows.append([btn(lbl, f"ovvote:{c['id']}:{m['user_id']}", "primary")])
-            rows.append([btn(t("ov_join_btn"), f"ovjoin:{c['id']}", "success"),
+            if clean_un:
+                # Battleda qatnashish tugmasi to'g'ridan-to'g'ri botga o'tkazadi
+                join_button = urlbtn(t("ov_join_btn"), f"https://t.me/{clean_un}?start=join_{c['id']}", "success")
+            else:
+                join_button = btn(t("ov_join_btn"), f"ovjoin:{c['id']}", "success")
+            rows.append([join_button,
                          btn(t("ov_results_btn"), f"ovres:{c['id']}", "primary")])
-            if bot_username:
-                rows.append([urlbtn(t("ov_link_btn"), f"https://t.me/{bot_username}?start=link_{c['id']}", "success")])
+            if clean_un:
+                rows.append([urlbtn(t("ov_link_btn"), f"https://t.me/{clean_un}?start=link_{c['id']}", "success")])
         return kb(rows) if rows else None
 
     if c["status"] == "active":
         lbl = t("card_join_grp") if c["chat_type"] == "group" else t("card_join")
         if c["chat_type"] == "group":
             rows.append([btn(lbl, f"cjoin:{c['id']}", "success")])
-        if bot_username:
-            rows.append([urlbtn(lbl, f"https://t.me/{bot_username}?start=join_{c['id']}", "success")])
+        if clean_un:
+            rows.append([urlbtn(lbl, f"https://t.me/{clean_un}?start=join_{c['id']}", "success")])
     return kb(rows) if rows else None
 
 
@@ -378,6 +385,9 @@ async def edit_post(bot: Bot, c: dict, text: str, markup=None) -> None:
 
 async def publish_contest(bot: Bot, c: dict) -> bool:
     try:
+        if not state.bot_username:
+            me = await bot.get_me()
+            state.bot_username = me.username or ""
         if c.get("photo"):
             m = await bot.send_photo(c["chat_id"], c["photo"], caption=post_text(c), reply_markup=card_kb(c, state.bot_username))
         else:
@@ -393,6 +403,12 @@ async def refresh_post(bot: Bot, c: dict) -> None:
     c = db.get_contest(c["id"]) or c
     if not c.get("post_mid"):
         return
+    if not state.bot_username:
+        try:
+            me = await bot.get_me()
+            state.bot_username = me.username or ""
+        except TelegramAPIError:
+            pass
     text = post_text(c)
     try:
         await edit_post(bot, c, text, card_kb(c, state.bot_username))
